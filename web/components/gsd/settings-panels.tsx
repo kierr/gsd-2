@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   CircleDashed,
+  Columns2,
   Cpu,
   DollarSign,
   Eye,
@@ -13,9 +14,11 @@ import {
   FlaskConical,
   KeyRound,
   LoaderCircle,
+  Monitor,
   Radio,
   RefreshCw,
   RotateCcw,
+  Rows3,
   Settings,
   SkipForward,
   SlidersHorizontal,
@@ -23,6 +26,7 @@ import {
   Wand2,
 } from "lucide-react"
 import { useDevOverrides } from "@/lib/dev-overrides"
+import { usePowerModeLayout, type PowerModeLayout } from "@/lib/use-power-mode-layout"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -1030,6 +1034,51 @@ export function RemoteQuestionsPanel() {
 const TERMINAL_SIZE_PRESETS = [11, 12, 13, 14, 15, 16] as const
 const EDITOR_SIZE_PRESETS = [11, 12, 13, 14, 15, 16] as const
 
+const LAYOUT_OPTIONS: { value: PowerModeLayout; label: string; icon: typeof Columns2 }[] = [
+  { value: "horizontal", label: "Horizontal", icon: Columns2 },
+  { value: "vertical", label: "Vertical", icon: Rows3 },
+  { value: "auto", label: "Auto", icon: Monitor },
+]
+
+function PowerModeLayoutControl({
+  currentLayout,
+  onChange,
+}: {
+  currentLayout: PowerModeLayout
+  onChange: (layout: PowerModeLayout) => void
+}) {
+  return (
+    <div className="rounded-lg border border-border/50 bg-card/50 px-3 py-3 space-y-3">
+      <div>
+        <div className="text-xs font-medium text-foreground">Power Mode layout</div>
+        <div className="text-[11px] text-muted-foreground mt-0.5">How terminal panes are arranged in Power User Mode</div>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {LAYOUT_OPTIONS.map(({ value, label, icon: Icon }) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => onChange(value)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
+              currentLayout === value
+                ? "border-foreground/30 bg-foreground/10 text-foreground shadow-sm"
+                : "border-border/50 bg-card/50 text-muted-foreground hover:border-foreground/20 hover:text-foreground",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {label}
+            {value === "auto" && (
+              <span className="ml-1 text-[10px] text-muted-foreground">(default)</span>
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function FontSizeControl({
   label,
   description,
@@ -1224,6 +1273,7 @@ function OnboardingStatusSection() {
 export function GeneralPanel() {
   const [terminalFontSize, setTerminalFontSize] = useTerminalFontSize()
   const [editorFontSize, setEditorFontSize] = useEditorFontSize()
+  const [powerModeLayout, setPowerModeLayout] = usePowerModeLayout()
 
   return (
     <div className="space-y-5" data-testid="settings-general">
@@ -1236,6 +1286,11 @@ export function GeneralPanel() {
       />
 
       <OnboardingStatusSection />
+
+      <PowerModeLayoutControl
+        currentLayout={powerModeLayout}
+        onChange={setPowerModeLayout}
+      />
 
       <FontSizeControl
         label="Terminal font size"

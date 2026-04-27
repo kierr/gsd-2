@@ -1,10 +1,11 @@
 "use client"
 
-import { useState, useRef, useEffect } from "react"
-import { GripVertical, Loader2 } from "lucide-react"
+import { useState, useRef, useEffect, useCallback } from "react"
+import { GripVertical, GripHorizontal, Loader2 } from "lucide-react"
 import { MainSessionTerminal } from "@/components/gsd/main-session-terminal"
 import { ShellTerminal } from "@/components/gsd/shell-terminal"
 import { useTerminalFontSize } from "@/lib/use-terminal-font-size"
+import { usePowerModeLayout } from "@/lib/use-power-mode-layout"
 import { useGSDWorkspaceState } from "@/lib/gsd-workspace-store"
 import { derivePendingWorkflowCommandLabel } from "@/lib/workflow-action-execution"
 
@@ -14,6 +15,10 @@ export function DualTerminal() {
   const rootRef = useRef<HTMLDivElement>(null)
   const isDragging = useRef(false)
   const [terminalFontSize] = useTerminalFontSize()
+  const [layoutPreference] = usePowerModeLayout()
+  const [autoDetectedLayout, setAutoDetectedLayout] = useState<"horizontal" | "vertical">("horizontal")
+  const effectiveLayout: "horizontal" | "vertical" =
+    layoutPreference === "auto" ? autoDetectedLayout : layoutPreference
   const workspace = useGSDWorkspaceState()
   const projectCwd = workspace.boot?.project.cwd
   const pendingCommandLabel = derivePendingWorkflowCommandLabel({
@@ -25,13 +30,19 @@ export function DualTerminal() {
     isDragging.current = true
   }
 
-  const handleMouseMove = (e: MouseEvent) => {
+  const handleMouseMove = useCallback((e: MouseEvent) => {
     if (!isDragging.current || !containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const percent = (x / rect.width) * 100
-    setSplitPosition(Math.max(20, Math.min(80, percent)))
-  }
+    if (effectiveLayout === "horizontal") {
+      const x = e.clientX - rect.left
+      const percent = (x / rect.width) * 100
+      setSplitPosition(Math.max(20, Math.min(80, percent)))
+    } else {
+      const y = e.clientY - rect.top
+      const percent = (y / rect.height) * 100
+      setSplitPosition(Math.max(20, Math.min(80, percent)))
+    }
+  }, [effectiveLayout])
 
   const handleMouseUp = () => {
     isDragging.current = false
@@ -44,7 +55,7 @@ export function DualTerminal() {
       document.removeEventListener("mousemove", handleMouseMove)
       document.removeEventListener("mouseup", handleMouseUp)
     }
-  }, [])
+  }, [effectiveLayout, handleMouseMove])
 
   // Prevent browser default file-open on drag/drop anywhere in the dual terminal.
   // Uses native DOM listeners so xterm's internal DOM can't swallow the events first.
@@ -65,6 +76,27 @@ export function DualTerminal() {
     }
   }, [])
 
+  // Auto-detect layout from viewport aspect ratio when preference is "auto"
+  // Threshold must match resolveAutoLayout in power-mode-layout.test.ts
+  const ASPECT_THRESHOLD = 1.2
+  useEffect(() => {
+    if (layoutPreference !== "auto") return
+    let rafId: number
+    const detect = () => {
+      cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(() => {
+        const ratio = window.innerWidth / window.innerHeight
+        setAutoDetectedLayout(ratio > ASPECT_THRESHOLD ? "horizontal" : "vertical")
+      })
+    }
+    detect()
+    window.addEventListener("resize", detect)
+    return () => {
+      window.removeEventListener("resize", detect)
+      cancelAnimationFrame(rafId)
+    }
+  }, [layoutPreference])
+
   return (
     <div ref={rootRef} className="flex h-full flex-col">
       {/* Header */}
@@ -81,29 +113,32 @@ export function DualTerminal() {
               Sending {pendingCommandLabel}
             </span>
           )}
-          <span>Left: Main Session TUI</span>
+          <span>{effectiveLayout === "horizontal" ? "Left: Main Session TUI" : "Top: Main Session TUI"}</span>
           <span className="text-border">|</span>
-          <span>Right: Interactive GSD</span>
+          <span>{effectiveLayout === "horizontal" ? "Right: Interactive GSD" : "Bottom: Interactive GSD"}</span>
         </div>
       </div>
 
       {/* Split terminals */}
-      <div ref={containerRef} className="flex flex-1 overflow-hidden">
+      <div ref={containerRef} className={`flex flex-1 overflow-hidden${effectiveLayout === "vertical" ? " flex-col" : ""}`}>
         {/* Left terminal - Main bridge native TUI */}
-        <div style={{ width: `${splitPosition}%` }} className="flex h-full min-w-0 flex-col overflow-hidden bg-terminal">
+        <div style={{ [effectiveLayout === "horizontal" ? "width" : "height"]: `${splitPosition}%` }} className="flex h-full min-w-0 flex-col overflow-hidden bg-terminal">
           <MainSessionTerminal className="min-h-0 flex-1" fontSize={terminalFontSize} projectCwd={projectCwd} />
         </div>
 
         {/* Divider */}
         <div
-          className="flex w-1 cursor-col-resize items-center justify-center bg-border hover:bg-muted-foreground/30 transition-colors"
+          className={`flex ${effectiveLayout === "horizontal" ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize"} items-center justify-center bg-border hover:bg-muted-foreground/30 transition-colors`}
           onMouseDown={handleMouseDown}
         >
-          <GripVertical className="h-4 w-4 text-muted-foreground" />
+          {effectiveLayout === "horizontal"
+            ? <GripVertical className="h-4 w-4 text-muted-foreground" />
+            : <GripHorizontal className="h-4 w-4 text-muted-foreground" />
+          }
         </div>
 
         {/* Right terminal - Interactive GSD instance */}
-        <div style={{ width: `${100 - splitPosition}%` }} className="h-full min-w-0 overflow-hidden bg-terminal">
+        <div style={{ [effectiveLayout === "horizontal" ? "width" : "height"]: `${100 - splitPosition}%` }} className="h-full min-w-0 overflow-hidden bg-terminal">
           <ShellTerminal
             className="h-full"
             command="gsd"
